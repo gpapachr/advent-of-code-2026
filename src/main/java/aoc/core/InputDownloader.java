@@ -14,16 +14,21 @@ import java.time.Duration;
 /**
  * Downloads a day's puzzle input once and keeps it in {@code inputs/dayNN.txt}.
  *
- * <p>The session cookie comes from the {@code AOC_SESSION} environment variable or,
- * failing that, from the {@code .aoc-session} file in the project root. Both
- * {@code inputs/} and {@code .aoc-session} are gitignored.
+ * <p>Personal settings come from an environment variable or, failing that, from a
+ * gitignored file in the project root:
+ * <ul>
+ *   <li>session cookie (required): {@code AOC_SESSION} or {@code .aoc-session}</li>
+ *   <li>User-Agent with your contact details (recommended by AoC):
+ *       {@code AOC_USER_AGENT} or {@code .aoc-user-agent}</li>
+ * </ul>
  */
 public final class InputDownloader {
 
     private static final String SESSION_ENV = "AOC_SESSION";
     private static final String SESSION_FILE = ".aoc-session";
     private static final String USER_AGENT_ENV = "AOC_USER_AGENT";
-    private static final String DEFAULT_USER_AGENT = "advent-of-code-2026 personal Java input downloader";
+    private static final String USER_AGENT_FILE = ".aoc-user-agent";
+    private static final String DEFAULT_USER_AGENT = "advent-of-code Java input downloader";
 
     private final Path projectRoot;
 
@@ -56,10 +61,15 @@ public final class InputDownloader {
 
     private String download(int day) {
         URI uri = URI.create("https://adventofcode.com/%d/day/%d/input".formatted(AocCalendar.YEAR, day));
-        String userAgent = System.getenv().getOrDefault(USER_AGENT_ENV, DEFAULT_USER_AGENT);
+        String userAgent = readSetting(USER_AGENT_ENV, USER_AGENT_FILE);
+        if (userAgent == null) {
+            System.out.println("Hint: set " + USER_AGENT_ENV + " or " + USER_AGENT_FILE
+                    + " to your repo URL and email, as AoC asks automated tools to do.");
+            userAgent = DEFAULT_USER_AGENT;
+        }
 
         HttpRequest request = HttpRequest.newBuilder(uri)
-                .header("Cookie", "session=" + readSession())
+                .header("Cookie", "session=" + requireSession())
                 .header("User-Agent", userAgent)
                 .timeout(Duration.ofSeconds(20))
                 .GET()
@@ -83,23 +93,30 @@ public final class InputDownloader {
         }
     }
 
-    private String readSession() {
-        String fromEnv = System.getenv(SESSION_ENV);
+    private String requireSession() {
+        String session = readSetting(SESSION_ENV, SESSION_FILE);
+        if (session == null) {
+            throw new AocException("No session cookie. Set " + SESSION_ENV + " or put it in " + SESSION_FILE
+                    + " (browser dev tools > Cookies > adventofcode.com > 'session').");
+        }
+        return session;
+    }
+
+    /** The environment variable if set, else the first line of the file in the project root, else null. */
+    private String readSetting(String envName, String fileName) {
+        String fromEnv = System.getenv(envName);
         if (fromEnv != null && !fromEnv.isBlank()) {
             return fromEnv.trim();
         }
-        Path file = projectRoot.resolve(SESSION_FILE);
-        if (Files.exists(file)) {
-            try {
-                String fromFile = Files.readString(file).trim();
-                if (!fromFile.isEmpty()) {
-                    return fromFile;
-                }
-            } catch (IOException e) {
-                throw new AocException("Could not read " + file, e);
-            }
+        Path file = projectRoot.resolve(fileName);
+        if (!Files.exists(file)) {
+            return null;
         }
-        throw new AocException("No session cookie. Set " + SESSION_ENV + " or put it in " + SESSION_FILE
-                + " (browser dev tools > Cookies > adventofcode.com > 'session').");
+        try {
+            String fromFile = Files.readString(file).strip();
+            return fromFile.isEmpty() ? null : fromFile.lines().findFirst().orElseThrow().strip();
+        } catch (IOException e) {
+            throw new AocException("Could not read " + file, e);
+        }
     }
 }

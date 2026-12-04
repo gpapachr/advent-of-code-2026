@@ -4,8 +4,9 @@ target/
 # AoC asks that puzzle inputs are not shared publicly
 inputs/
 
-# Session cookie: never commit
+# Personal settings: never commit
 .aoc-session
+.aoc-user-agent
 
 # IDE
 .idea/

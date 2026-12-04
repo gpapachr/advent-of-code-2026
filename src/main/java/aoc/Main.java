@@ -22,7 +22,7 @@ public final class Main {
 
     private static final Path PROJECT_ROOT = Path.of("").toAbsolutePath();
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         try {
             int day = args.length > 0 ? AocCalendar.parseDay(args[0]) : AocCalendar.today();
             AocCalendar.requireUnlocked(day);

@@ -13,8 +13,20 @@ echo 'your-session-cookie' > .aoc-session    # gitignored
 export AOC_SESSION='your-session-cookie'
 ```
 
-Optional: AoC asks automated tools to identify themselves. Set
-`AOC_USER_AGENT` to something like `github.com/you/advent-of-code-2026 by you@example.com`.
+### User-Agent (recommended)
+
+Advent of Code asks automated tools to identify themselves, with a way to
+contact the person running them. Put your repo URL and email in either place:
+
+```bash
+echo 'github.com/you/advent-of-code-2026 by you@example.com' > .aoc-user-agent   # gitignored
+# or
+export AOC_USER_AGENT='github.com/you/advent-of-code-2026 by you@example.com'
+```
+
+Without one, a generic User-Agent is sent and the runner prints a reminder.
+The tool is gentle on the server either way: each input is downloaded once and
+cached in `inputs/`, and nothing is requested before a puzzle unlocks.
 
 ## Daily workflow
 
