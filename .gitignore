@@ -1,0 +1,16 @@
+# Build output
+target/
+
+# AoC asks that puzzle inputs are not shared publicly
+inputs/
+
+# Session cookie: never commit
+.aoc-session
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
