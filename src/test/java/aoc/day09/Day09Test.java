@@ -63,7 +63,7 @@ class Day09Test {
                 L..7..
                 F.....
                 L-J#LJ
-                """, Day09.draw(grid, Day09.deduce(grid)));
+                """, Day09.draw(Day09.deduce(grid)));
     }
 
     @Test
@@ -80,7 +80,7 @@ class Day09Test {
                 |||F...JLJ
                 ||||..---7
                 LJLJL----J
-                """, Day09.draw(grid, Day09.deduce(grid)));
+                """, Day09.draw(Day09.deduce(grid)));
     }
 
     @Test
@@ -110,7 +110,7 @@ class Day09Test {
                 L7F7L7
                 FJ|L7|
                 L-J#LJ
-                """, Day09.draw(grid, Day09.repair(grid)));
+                """, Day09.draw(Day09.repair(grid)));
     }
 
     @Test
@@ -127,7 +127,7 @@ class Day09Test {
                 |||F7|LJLJ
                 |||||L---7
                 LJLJL----J
-                """, Day09.draw(grid, Day09.repair(grid)));
+                """, Day09.draw(Day09.repair(grid)));
     }
 
     @Test

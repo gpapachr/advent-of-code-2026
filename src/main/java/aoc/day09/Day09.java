@@ -4,15 +4,6 @@ import aoc.core.Input;
 import aoc.core.Point;
 import aoc.core.Solution;
 
-import java.util.ArrayDeque;
-import java.util.Collection;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
-
 /**
  * https://adventofcode.com/2026/day/9
  */
@@ -27,8 +18,7 @@ public class Day09 implements Solution {
      * Narrows down what every trace could be.
      *
      * <ol>
-     *   <li>Each damaged trace could be any of the 6 shapes; each intact trace is its own shape.
-     *       Obstructions aren't traces, so they're not in the map.</li>
+     *   <li>Each damaged trace could be any of the 6 shapes; each intact trace is its own shape.</li>
      *   <li>Check a tile against its 4 neighbours. For each direction, ask whether the neighbour
      *       <em>can</em> connect back and whether it <em>can</em> not connect back. A shape of this
      *       tile that connects that way needs the first; one that doesn't connect needs the second.
@@ -37,73 +27,71 @@ public class Day09 implements Solution {
      *   <li>Repeat until the queue is empty. A tile left with one shape is deduced.</li>
      * </ol>
      *
-     * <p>A tile can lose at most 6 shapes, and every loss re-checks 4 neighbours of at most
-     * 6 shapes each, so this is O(tiles) time and space.
-     *
-     * @return for every trace tile (not obstructions), the shapes it could still be
+     * <p>A tile can lose at most 6 shapes, and every loss re-checks 4 neighbours, so this is
+     * O(tiles) time and space.
      */
-    static Map<Point, EnumSet<Shape>> deduce(char[][] grid) {
-        Map<Point, EnumSet<Shape>> possible = startingShapes(grid);
-        if (!propagate(possible, possible.keySet())) {
-            throw new IllegalStateException("The board contradicts itself");
+    static Board deduce(char[][] grid) {
+        Board board = startingShapes(grid);
+        if (!propagate(board, allTiles(board))) {
+            throw new IllegalStateException("The board doesn't support a single circuit");
         }
-        return possible;
+        return board;
     }
 
     /** Before any reasoning: a damaged trace could be any shape, an intact one only its own. */
-    static Map<Point, EnumSet<Shape>> startingShapes(char[][] grid) {
-        Map<Point, EnumSet<Shape>> possible = new HashMap<>();
-        for (int row = 0; row < grid.length; row++) {
-            for (int col = 0; col < grid[row].length; col++) {
-                char tile = grid[row][col];
-                if (tile == '#') {
-                    continue;
-                }
-                possible.put(new Point(row, col),
-                        tile == '.' ? EnumSet.allOf(Shape.class) : EnumSet.of(Shape.of(tile)));
-            }
-        }
-        return possible;
+    static Board startingShapes(char[][] grid) {
+        return Board.of(grid);
     }
 
     /**
-     * Steps 2–4 above, starting from the tiles in {@code start}. Narrows {@code possible} in place.
+     * Steps 2–4 above, starting from the tiles in {@code start} (-1 and obstructions are
+     * skipped). Narrows {@code board} in place.
      *
      * @return false if some tile is left with no shape at all (a contradiction)
      */
-    static boolean propagate(Map<Point, EnumSet<Shape>> possible, Collection<Point> start) {
-        // Tiles to (re)check, and the same tiles as a set so none is queued twice.
-        // Positions in start that aren't traces (obstructions, off the board) are skipped.
-        Queue<Point> toCheck = new ArrayDeque<>();
-        Set<Point> queued = new HashSet<>();
-        for (Point tile : start) {
-            if (possible.containsKey(tile) && queued.add(tile)) {
-                toCheck.add(tile);
+    static boolean propagate(Board board, int[] start) {
+        // Tiles to (re)check, kept as a stack in an array, and which tiles are waiting in it so
+        // none is added twice. The order doesn't matter: the reasoning ends in the same place.
+        int[] toCheck = new int[board.possible.length];
+        boolean[] waiting = new boolean[board.possible.length];
+        int size = 0;
+        for (int tile : start) {
+            if (tile >= 0 && board.isTrace[tile] && !waiting[tile]) {
+                waiting[tile] = true;
+                toCheck[size++] = tile;
             }
         }
 
-        while (!toCheck.isEmpty()) {
-            Point tile = toCheck.poll();
-            queued.remove(tile);
-            EnumSet<Shape> shapes = possible.get(tile);
+        while (size > 0) {
+            int tile = toCheck[--size];
+            waiting[tile] = false;
 
-            boolean lostShapes = false;
-            for (Point direction : Point.DIRECTIONS_4) {
-                Point neighbour = tile.plus(direction);
-                Point backTowardsTile = direction.times(-1);
-                boolean neighbourCanConnect = canConnect(possible, neighbour, backTowardsTile);
-                boolean neighbourCanRefuse = canRefuse(possible, neighbour, backTowardsTile);
+            int shapes = board.possible[tile];
+            for (int d = 0; d < 4; d++) {
+                int neighbour = board.neighbour(tile, d);
+                int back = Board.opposite(d);
+                boolean isTrace = neighbour >= 0 && board.isTrace[neighbour];
+                boolean neighbourCanConnect = isTrace && (board.possible[neighbour] & Board.CONNECTS[back]) != 0;
+                boolean neighbourCanRefuse = !isTrace || (board.possible[neighbour] & ~Board.CONNECTS[back]) != 0;
 
-                lostShapes |= shapes.removeIf(shape -> shape.connects(direction) ? !neighbourCanConnect : !neighbourCanRefuse);
+                if (!neighbourCanConnect) {
+                    shapes &= ~Board.CONNECTS[d]; // drop the shapes that point this way
+                }
+                if (!neighbourCanRefuse) {
+                    shapes &= Board.CONNECTS[d];  // keep only the shapes that point this way
+                }
             }
 
-            if (shapes.isEmpty()) {
+            if (shapes == 0) {
                 return false; // no shape fits this tile
             }
-            if (lostShapes) {
-                for (Point neighbour : tile.neighbours4()) {
-                    if (possible.containsKey(neighbour) && queued.add(neighbour)) {
-                        toCheck.add(neighbour);
+            if (shapes != board.possible[tile]) {
+                board.possible[tile] = shapes;
+                for (int d = 0; d < 4; d++) {
+                    int neighbour = board.neighbour(tile, d);
+                    if (neighbour >= 0 && board.isTrace[neighbour] && !waiting[neighbour]) {
+                        waiting[neighbour] = true;
+                        toCheck[size++] = neighbour;
                     }
                 }
             }
@@ -111,44 +99,31 @@ public class Day09 implements Solution {
         return true;
     }
 
-    /** Could {@code tile} connect towards {@code direction}? Never if it's an obstruction or off the board. */
-    private static boolean canConnect(Map<Point, EnumSet<Shape>> possible, Point tile, Point direction) {
-        EnumSet<Shape> shapes = possible.get(tile);
-        if (shapes == null) {
-            return false;
+    private static int[] allTiles(Board board) {
+        int[] tiles = new int[board.possible.length];
+        for (int i = 0; i < tiles.length; i++) {
+            tiles[i] = i;
         }
-        for (Shape shape : shapes) {
-            if (shape.connects(direction)) {
-                return true;
-            }
-        }
-        return false;
+        return tiles;
     }
 
-    /** Could {@code tile} <em>not</em> connect towards {@code direction}? Always if it's not a trace. */
-    private static boolean canRefuse(Map<Point, EnumSet<Shape>> possible, Point tile, Point direction) {
-        EnumSet<Shape> shapes = possible.get(tile);
-        if (shapes == null) {
-            return true;
+    private static int[] neighboursOf(Board board, int tile) {
+        int[] neighbours = new int[4];
+        for (int d = 0; d < 4; d++) {
+            neighbours[d] = board.neighbour(tile, d);
         }
-        for (Shape shape : shapes) {
-            if (!shape.connects(direction)) {
-                return true;
-            }
-        }
-        return false;
+        return neighbours;
     }
 
     /**
      * The print time of every trace whose shape is known: base cost × position factor,
      * where the factor is 1 + row + 1000 × column (counting from 0).
      */
-    static long printTime(Map<Point, EnumSet<Shape>> possible) {
+    static long printTime(Board board) {
         long total = 0;
-        for (Map.Entry<Point, EnumSet<Shape>> entry : possible.entrySet()) {
-            if (entry.getValue().size() == 1) {
-                Shape shape = entry.getValue().iterator().next();
-                total += shape.cost * positionFactor(entry.getKey());
+        for (int tile = 0; tile < board.possible.length; tile++) {
+            if (board.isTrace[tile] && board.isDecided(tile)) {
+                total += board.shapeAt(tile).cost * positionFactor(new Point(tile / board.cols, tile % board.cols));
             }
         }
         return total;
@@ -159,22 +134,21 @@ public class Day09 implements Solution {
     }
 
     /** The board drawn back as text: known shapes, {@code .} for undecided, {@code #} for obstructions. */
-    static String draw(char[][] grid, Map<Point, EnumSet<Shape>> possible) {
-        StringBuilder board = new StringBuilder();
-        for (int row = 0; row < grid.length; row++) {
-            for (int col = 0; col < grid[row].length; col++) {
-                EnumSet<Shape> shapes = possible.get(new Point(row, col));
-                if (shapes == null) {
-                    board.append('#');
-                } else if (shapes.size() == 1) {
-                    board.append(shapes.iterator().next().symbol);
-                } else {
-                    board.append('.');
-                }
+    static String draw(Board board) {
+        StringBuilder text = new StringBuilder();
+        for (int tile = 0; tile < board.possible.length; tile++) {
+            if (!board.isTrace[tile]) {
+                text.append('#');
+            } else if (board.isDecided(tile)) {
+                text.append(board.shapeAt(tile).symbol);
+            } else {
+                text.append('.');
             }
-            board.append('\n');
+            if (tile % board.cols == board.cols - 1) {
+                text.append('\n');
+            }
         }
-        return board.toString();
+        return text.toString();
     }
 
     // ---------------------------------------------------------------- Part 2
@@ -182,7 +156,7 @@ public class Day09 implements Solution {
     /** Every damaged trace repaired so that all traces form one single closed loop. */
     @Override
     public Object part2(Input input) {
-        Map<Point, EnumSet<Shape>> repaired = repair(input.grid());
+        Board repaired = repair(input.grid());
         if (repaired == null) {
             throw new IllegalStateException("No way to repair the board into one single loop");
         }
@@ -190,12 +164,12 @@ public class Day09 implements Solution {
     }
 
     /** Part 1's deductions, then guessing for whatever is left. Null if it can't be done. */
-    static Map<Point, EnumSet<Shape>> repair(char[][] grid) {
-        Map<Point, EnumSet<Shape>> possible = startingShapes(grid);
-        if (!propagate(possible, possible.keySet()) || hasSmallLoop(possible)) {
+    static Board repair(char[][] grid) {
+        Board board = startingShapes(grid);
+        if (!propagate(board, allTiles(board)) || hasSmallLoop(board)) {
             return null;
         }
-        return solve(possible);
+        return solve(board);
     }
 
     /**
@@ -213,27 +187,30 @@ public class Day09 implements Solution {
      * </ol>
      * A wrong guess is undone simply by throwing its copy away.
      *
-     * @param possible a board already narrowed down as far as reasoning goes, with no small loop
+     * @param board a board already narrowed down as far as reasoning goes, with no small loop
      * @return the finished board, or null if no guesses from here lead to one single loop
      */
-    static Map<Point, EnumSet<Shape>> solve(Map<Point, EnumSet<Shape>> possible) {
-        Point guessTile = null;
-        for (Map.Entry<Point, EnumSet<Shape>> entry : possible.entrySet()) {
-            int left = entry.getValue().size();
-            if (left > 1 && (guessTile == null || left < possible.get(guessTile).size())) {
-                guessTile = entry.getKey();
+    static Board solve(Board board) {
+        int guessTile = -1;
+        for (int tile = 0; tile < board.possible.length; tile++) {
+            int left = Integer.bitCount(board.possible[tile]);
+            if (left > 1 && (guessTile < 0 || left < Integer.bitCount(board.possible[guessTile]))) {
+                guessTile = tile;
             }
         }
-        if (guessTile == null) {
+        if (guessTile < 0) {
             // Everything is decided, and hasSmallLoop already ruled out separate loops: one loop.
-            return possible;
+            return board;
         }
 
-        for (Shape guess : possible.get(guessTile)) {
-            Map<Point, EnumSet<Shape>> copy = copyOf(possible);
-            copy.put(guessTile, EnumSet.of(guess));
-            if (propagate(copy, guessTile.neighbours4()) && !hasSmallLoop(copy)) {
-                Map<Point, EnumSet<Shape>> result = solve(copy);
+        for (Shape guess : Shape.values()) {
+            if ((board.possible[guessTile] & Board.bit(guess)) == 0) {
+                continue; // already ruled out
+            }
+            Board copy = board.copy();
+            copy.possible[guessTile] = Board.bit(guess);
+            if (propagate(copy, neighboursOf(copy, guessTile)) && !hasSmallLoop(copy)) {
+                Board result = solve(copy);
                 if (result != null) {
                     return result;
                 }
@@ -255,48 +232,31 @@ public class Day09 implements Solution {
      * </ul>
      * Every walked trace is marked as seen, so the whole check is O(tiles).
      */
-    static boolean hasSmallLoop(Map<Point, EnumSet<Shape>> possible) {
-        Set<Point> seen = new HashSet<>();
-        for (Point start : possible.keySet()) {
-            if (seen.contains(start) || possible.get(start).size() != 1) {
+    static boolean hasSmallLoop(Board board) {
+        boolean[] seen = new boolean[board.possible.length];
+        for (int start = 0; start < board.possible.length; start++) {
+            if (!board.isTrace[start] || seen[start] || !board.isDecided(start)) {
                 continue;
             }
-            Point previous = null;
-            Point current = start;
+            int current = start;
+            int cameFrom = -1; // the direction back to the tile we came from
             int length = 0;
-            while (true) {
-                EnumSet<Shape> shapes = possible.get(current);
-                if (shapes.size() != 1) {
-                    break; // reached an undecided trace: the chain is open
-                }
-                seen.add(current);
+            while (current >= 0 && !seen[current] && board.isDecided(current)) {
+                seen[current] = true;
                 length++;
 
-                Shape shape = shapes.iterator().next();
-                Point next = null;
-                for (Point direction : Point.DIRECTIONS_4) {
-                    Point candidate = current.plus(direction);
-                    if (shape.connects(direction) && !candidate.equals(previous)) {
-                        next = candidate; // the way we didn't come from
-                        break;
-                    }
+                int d = 0;
+                while ((board.possible[current] & Board.CONNECTS[d]) == 0 || d == cameFrom) {
+                    d++; // the way the shape points, other than the way we came from
                 }
-                previous = current;
-                current = next;
+                current = board.neighbour(current, d);
+                cameFrom = Board.opposite(d);
 
-                if (current.equals(start)) {
-                    return length < possible.size(); // closed: small unless it's every trace
+                if (current == start) {
+                    return length < board.traceCount; // closed: small unless it's every trace
                 }
             }
         }
         return false;
-    }
-
-    private static Map<Point, EnumSet<Shape>> copyOf(Map<Point, EnumSet<Shape>> possible) {
-        Map<Point, EnumSet<Shape>> copy = new HashMap<>();
-        for (Map.Entry<Point, EnumSet<Shape>> entry : possible.entrySet()) {
-            copy.put(entry.getKey(), EnumSet.copyOf(entry.getValue()));
-        }
-        return copy;
     }
 }
